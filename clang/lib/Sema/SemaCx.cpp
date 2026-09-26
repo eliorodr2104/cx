@@ -758,7 +758,12 @@ bool Sema::DiagnoseCxNonMutatingWrite(const Expr *E, SourceLocation Loc) {
 FunctionDecl *Sema::getCurrentCxMethod() {
   if (!getLangOpts().CX)
     return nullptr;
-  auto *FD = dyn_cast_or_null<FunctionDecl>(CurContext);
+  // A block literal in a method sees the method's receiver, which it captures
+  // like any other variable of the method.
+  DeclContext *DC = CurContext;
+  while (isa_and_nonnull<BlockDecl>(DC))
+    DC = DC->getParent();
+  auto *FD = dyn_cast_or_null<FunctionDecl>(DC);
   return FD && FD->hasAttr<CxMethodAttr>() ? FD : nullptr;
 }
 
