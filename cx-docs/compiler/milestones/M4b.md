@@ -115,9 +115,8 @@ failed, 0 unexpected failures.
 
 ## Known limitations
 
-- **No access control**, so a helper introduced only in a continuation is
-  public rather than private by default, and `private`, `internal` and
-  `private(set)` do not exist. M4c.
+- ~~**No access control**, so a helper introduced only in a continuation is
+  public rather than private by default.~~ Supplied by [M4c](M4c.md).
 - ~~**No near-miss diagnostics.**~~ Closed by [M4.2](M4.2.md): a definition
   whose labels or parameter types drifted from the declaration it meant to
   implement is reported where it is written, under `-Wcx-near-miss`.

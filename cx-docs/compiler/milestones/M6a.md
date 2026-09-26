@@ -179,9 +179,8 @@ failed, 0 unexpected failures, with `Index/crash-recovery-modules.m` excluded
 - **Elements of managed types.** Copy and destruction of tuple elements with
   cleanup semantics come with M7; today an element copies as C copies the
   struct.
-- **Unlabelled tuples in a struct initializer.** `{ (1, 2), 3 }` is C's
-  comma; write `{ {1, 2}, 3 }` or label the elements. A tuple is a struct, so
-  braces initialize it anywhere.
+- ~~**Unlabelled tuples in a struct initializer.** `{ (1, 2), 3 }` is C's
+  comma.~~ Closed by [M6.1](M6.1.md) for tuple fields.
 - **Element sugar is not kept.** `(size_t, int)` prints as its canonical
   element types, `(unsigned long, int)`.
 - **Tuples have no `==`.** Equality is not in the specification, and a C struct

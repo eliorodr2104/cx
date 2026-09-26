@@ -129,10 +129,9 @@ failed, 0 unexpected failures.
   enabled across translation units.
 - **Callable types carry no labels.** `int (text: String) parser` is M12; a
   labeled call is only checked against a direct callee.
-- **Labels do not yet participate in overload resolution**, because there are
-  no overload sets until M3c. Two functions differing only in labels are still
-  a C redefinition error.
-- **No compound references.** `&move(x:)` is M3c.
+- ~~**Labels do not yet participate in overload resolution**.~~ Supplied by
+  [M3c](M3c.md).
+- ~~**No compound references.**~~ Supplied by [M3c](M3c.md).
 - **An unowned file's labels are unmangled**, so an entity there is still one C
   symbol. That is a consequence of linkage following ownership, not a separate
   rule, but it means labels alone cannot distinguish two entities.

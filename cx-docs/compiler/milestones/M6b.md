@@ -116,13 +116,12 @@ identifier table was written.
 
 ## Known limitations
 
-- **`.case` for a struct field in braces or a tuple literal element** needs
-  `Type.case` until M6.1, which resolves it against the destination after
-  parsing.
+- ~~**`.case` for a struct field in braces or a tuple literal element** needs
+  `Type.case`.~~ Closed by [M6.1](M6.1.md).
 - **`.case == value`** needs the enum on the left; `value == .case` works.
 - **No construction from an integer** until checked construction with Optional
   (M10).
-- **No `switch`** until pattern matching (M6d).
+- ~~**No `switch`** until pattern matching.~~ Supplied by [M6d](M6d.md).
 - **The bare-name hint** does not see cases of an enum read from a PCH; the
   error is then C's undeclared identifier.
 - **`-ast-print`** spells `_Static_assert` as C23's `static_assert`, as upstream

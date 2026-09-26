@@ -98,9 +98,9 @@ failed, 0 unexpected failures.
 - ~~**No declaration-site field defaults.**~~ Supplied by [M4e](M4e.md): a
   defaulted field may be skipped, an empty call is available when nothing is
   required, and a defaulted field is not part of the construction surface.
-- **No custom `init`**, so "declaring any custom initializer suppresses
-  synthesis" cannot be exercised. When `init` arrives, the suppression rule
-  has to be added with it.
+- ~~**No custom `init`**, so "declaring any custom initializer suppresses
+  synthesis" cannot be exercised.~~ Supplied by [M4f](M4f.md), with the
+  suppression rule.
 - ~~**Only a typedef'd or annotated type name.**~~ Closed by
   [M5a](M5a.md): a bare tag name constructs with a labelled first value, and
   from C23 in any form.
