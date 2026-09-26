@@ -4182,7 +4182,7 @@ const RawComment *clang::getParameterComment(
 static void AddOverloadAggregateChunks(const RecordDecl *RD,
                                        const PrintingPolicy &Policy,
                                        CodeCompletionBuilder &Result,
-                                       unsigned CurrentArg) {
+                                       unsigned CurrentArg, bool CxLabels) {
   unsigned ChunkIndex = 0;
   auto AddChunk = [&](llvm::StringRef Placeholder) {
     if (ChunkIndex > 0)
@@ -4200,8 +4200,16 @@ static void AddOverloadAggregateChunks(const RecordDecl *RD,
     for (const auto &Base : CRD->bases())
       AddChunk(Base.getType().getAsString(Policy));
   }
-  for (const auto &Field : RD->fields())
+  for (const auto &Field : RD->fields()) {
+    // Cx: a generated construction labels each value with its field.
+    if (CxLabels && Field->getIdentifier()) {
+      AddChunk((Field->getName() + ": " +
+                Field->getType().getAsString(Policy))
+                   .str());
+      continue;
+    }
     AddChunk(FormatFunctionParameter(Policy, Field));
+  }
 }
 
 /// Add function overload parameter chunks to the given code completion
@@ -4219,6 +4227,14 @@ static void AddOverloadParameterChunks(
   bool FirstParameter = true;
   unsigned NumParams =
       Function ? Function->getNumParams() : Prototype->getNumParams();
+  // Cx: a method's receiver is not written in the call, so the arguments
+  // written start at its second parameter.
+  bool CxReceiver = Function && Function->hasAttr<CxMethodAttr>() &&
+                    NumParams && Function->getParamDecl(0)->isImplicit();
+  if (CxReceiver && Start == 0) {
+    Start = 1;
+    ++CurrentArg;
+  }
   const FunctionDecl *BetterSignatureDecl =
       Function ? BetterSignature(Function, Start) : nullptr;
 
@@ -4388,6 +4404,10 @@ CodeCompleteConsumer::OverloadCandidate::CreateSignatureString(
   if (getKind() == CK_Aggregate) {
     Result.AddTextChunk(
         Result.getAllocator().CopyString(getAggregate()->getName()));
+  } else if (FDecl && S.isCxInitializer(FDecl)) {
+    // Cx: an initializer is called by its type's name, `Box(...)`.
+    Result.AddTextChunk(Result.getAllocator().CopyString(
+        cast<RecordDecl>(FDecl->getDeclContext())->getName()));
   } else if (FDecl) {
     if (IncludeBriefComments) {
       if (auto RC = getParameterComment(S.getASTContext(), *this, CurrentArg))
@@ -4409,7 +4429,8 @@ CodeCompleteConsumer::OverloadCandidate::CreateSignatureString(
   Result.AddChunk(Braced ? CodeCompletionString::CK_LeftBrace
                          : CodeCompletionString::CK_LeftParen);
   if (getKind() == CK_Aggregate)
-    AddOverloadAggregateChunks(getAggregate(), Policy, Result, CurrentArg);
+    AddOverloadAggregateChunks(getAggregate(), Policy, Result, CurrentArg,
+                               S.getLangOpts().CX && !Braced);
   else
     AddOverloadParameterChunks(S.getASTContext(), Policy, FDecl, Proto,
                                getFunctionProtoTypeLoc(), Result, CurrentArg);
@@ -6654,6 +6675,29 @@ getNextAggregateIndexAfterDesignatedInit(const ResultCandidate &Aggregate,
 
   // Continue from the index after the last named field.
   return DesignatedIndex + ArgsAfterDesignator + 1;
+}
+
+QualType SemaCodeCompletion::ProduceCxConstructionSignatureHelp(
+    QualType Type, SourceLocation Loc, ArrayRef<Expr *> Args,
+    SourceLocation OpenParLoc) {
+  if (!CodeCompleter)
+    return QualType();
+  RecordDecl *RD =
+      SemaRef.isCompleteType(Loc, Type) ? Type->getAsRecordDecl() : nullptr;
+  if (!RD)
+    return Type;
+  // Initializers replace the generated surface entirely.
+  SmallVector<ResultCandidate, 8> Results;
+  llvm::SmallPtrSet<const Decl *, 4> Seen;
+  for (Decl *D : RD->decls())
+    if (auto *FD = dyn_cast<FunctionDecl>(D);
+        FD && SemaRef.isCxInitializer(FD) &&
+        Seen.insert(FD->getCanonicalDecl()).second)
+      Results.push_back(ResultCandidate(FD));
+  if (Results.empty())
+    Results.push_back(ResultCandidate(RD));
+  return ProduceSignatureHelp(SemaRef, Results, Args.size(), OpenParLoc,
+                              /*Braced=*/false);
 }
 
 QualType SemaCodeCompletion::ProduceConstructorSignatureHelp(

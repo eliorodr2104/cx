@@ -137,6 +137,11 @@ public:
   /// FIXME: rename to GuessCallArgumentType to reduce confusion.
   QualType ProduceCallSignatureHelp(Expr *Fn, ArrayRef<Expr *> Args,
                                     SourceLocation OpenParLoc);
+  /// Cx: signature help for `Type(`, a construction.
+  QualType ProduceCxConstructionSignatureHelp(QualType Type,
+                                              SourceLocation Loc,
+                                              ArrayRef<Expr *> Args,
+                                              SourceLocation OpenParLoc);
   QualType ProduceConstructorSignatureHelp(QualType Type, SourceLocation Loc,
                                            ArrayRef<Expr *> Args,
                                            SourceLocation OpenParLoc,

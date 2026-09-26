@@ -6171,7 +6171,15 @@ ExprResult Parser::ParseCxConstructionExpression() {
   SmallVector<const IdentifierInfo *, 8> Labels;
   SmallVector<SourceLocation, 8> LabelLocs;
   SourceLocation LParenLoc, RParenLoc;
-  if (!ParseCxLabeledArguments(Args, Labels, LabelLocs, LParenLoc, RParenLoc) ||
+  // Completion inside the parentheses shows the construction surface: the
+  // initializers, or the fields of a generated construction.
+  auto SignatureHelp = [&](ArrayRef<Expr *> Written) {
+    return Ty ? Actions.CodeCompletion().ProduceCxConstructionSignatureHelp(
+                    Actions.GetTypeFromParser(Ty), TypeLoc, Written, LParenLoc)
+              : QualType();
+  };
+  if (!ParseCxLabeledArguments(Args, Labels, LabelLocs, LParenLoc, RParenLoc,
+                               QualType(), {}, SignatureHelp) ||
       !Ty)
     return ExprError();
 
@@ -6184,13 +6192,22 @@ bool Parser::ParseCxLabeledArguments(
     SmallVectorImpl<const IdentifierInfo *> &Labels,
     SmallVectorImpl<SourceLocation> &LabelLocs, SourceLocation &LParen,
     SourceLocation &RParen, QualType ExpectedCase,
-    ArrayRef<QualType> ExpectedAt) {
+    ArrayRef<QualType> ExpectedAt,
+    llvm::function_ref<QualType(ArrayRef<Expr *>)> SignatureHelp) {
   BalancedDelimiterTracker T(*this, tok::l_paren);
   if (T.consumeOpen())
     return false;
   LParen = T.getOpenLocation();
+  bool CalledSignatureHelp = false;
+  auto RunSignatureHelp = [&] {
+    CalledSignatureHelp = true;
+    return SignatureHelp ? SignatureHelp(Args) : QualType();
+  };
   if (Tok.isNot(tok::r_paren)) {
     if (ParseExpressionList(Args, [&] {
+          if (SignatureHelp)
+            PreferredType.enterFunctionArgument(Tok.getLocation(),
+                                                RunSignatureHelp);
           LabelLocs.push_back(Tok.getLocation());
           if (Tok.is(tok::identifier) && NextToken().is(tok::colon)) {
             Labels.push_back(Tok.getIdentifierInfo());
@@ -6206,6 +6223,8 @@ bool Parser::ParseCxLabeledArguments(
           else
             CxCaseType = ExpectedCase;
         })) {
+      if (SignatureHelp && PP.isCodeCompletionReached() && !CalledSignatureHelp)
+        RunSignatureHelp();
       SkipUntil(tok::r_paren, StopAtSemi);
       return false;
     }
@@ -6586,6 +6605,17 @@ void Parser::ParseCxContinuationBody(RecordDecl *RD) {
   // exactly as it is while the primary definition is being parsed.
   Sema::ContextRAII SavedContext(Actions, RD);
 
+  // A C23 file may define a type again identically. Fields are collected
+  // rather than rejected at once, so a body of only the same fields is that.
+  struct PendingField {
+    const IdentifierInfo *Name;
+    QualType Type;
+    SourceLocation Loc;
+    Expr *Width;
+  };
+  SmallVector<PendingField, 8> Fields;
+  bool OnlyFields = true;
+
   while (Tok.isNot(tok::r_brace) && Tok.isNot(tok::eof)) {
     if (TryConsumeToken(tok::semi))
       continue;
@@ -6602,6 +6632,7 @@ void Parser::ParseCxContinuationBody(RecordDecl *RD) {
     auto MemberCallback = [&](ParsingFieldDeclarator &FD) -> Decl * {
       ++NumDeclarators;
       if (FD.D.isFunctionDeclarator()) {
+        OnlyFields = false;
         CxMethod = Actions.ActOnCxMethodDeclarator(getCurScope(), RD, FD.D,
                                                    NonMutating);
         Actions.AddCxAccess(CxMethod, AccessRead, AccessWrite,
@@ -6635,7 +6666,6 @@ void Parser::ParseCxContinuationBody(RecordDecl *RD) {
       continue;
     }
 
-        OnlyFields = false;
     if (TryConsumeToken(tok::semi))
       continue;
     if (Tok.is(tok::r_brace)) {
@@ -6647,6 +6677,36 @@ void Parser::ParseCxContinuationBody(RecordDecl *RD) {
       TryConsumeToken(tok::semi);
     }
   }
+
+  // C23: the same fields, in order, of the same types and widths, are an
+  // identical redefinition, which C accepts. Anything else adds storage.
+  bool Identical = getLangOpts().C23 && OnlyFields && !Fields.empty();
+  if (Identical) {
+    auto Primary = RD->field_begin();
+    for (const PendingField &F : Fields) {
+      if (Primary == RD->field_end() || Primary->getIdentifier() != F.Name ||
+          !Actions.Context.hasSameType(Primary->getType(), F.Type) ||
+          Primary->isBitField() != (F.Width != nullptr)) {
+        Identical = false;
+        break;
+      }
+      if (F.Width) {
+        std::optional<llvm::APSInt> W =
+            F.Width->getIntegerConstantExpr(Actions.Context);
+        if (!W || *W != Primary->getBitWidthValue()) {
+          Identical = false;
+          break;
+        }
+      }
+      ++Primary;
+    }
+    Identical = Identical && Primary == RD->field_end();
+  }
+  if (!Identical)
+    for (const PendingField &F : Fields) {
+      Diag(F.Loc, diag::err_cx_continuation_adds_field) << RD;
+      Diag(RD->getLocation(), diag::note_cx_primary_definition) << RD;
+    }
 
   T.consumeClose();
   StructScope.Exit();
@@ -6678,36 +6738,6 @@ void Parser::ParseCxMethodBody(Decl *MethodDecl, CachedTokens &Toks) {
       Actions, Sema::ExpressionEvaluationContext::PotentiallyEvaluated);
   ParseScope BodyScope(this, Scope::FnScope | Scope::DeclScope |
                                  Scope::CompoundStmtScope);
-  // C23: the same fields, in order, of the same types and widths, are an
-  // identical redefinition, which C accepts. Anything else adds storage.
-  bool Identical = getLangOpts().C23 && OnlyFields && !Fields.empty();
-  if (Identical) {
-    auto Primary = RD->field_begin();
-    for (const PendingField &F : Fields) {
-      if (Primary == RD->field_end() || Primary->getIdentifier() != F.Name ||
-          !Actions.Context.hasSameType(Primary->getType(), F.Type) ||
-          Primary->isBitField() != (F.Width != nullptr)) {
-        Identical = false;
-        break;
-      }
-      if (F.Width) {
-        std::optional<llvm::APSInt> W =
-            F.Width->getIntegerConstantExpr(Actions.Context);
-        if (!W || *W != Primary->getBitWidthValue()) {
-          Identical = false;
-          break;
-        }
-      }
-      ++Primary;
-    }
-    Identical = Identical && Primary == RD->field_end();
-  }
-  if (!Identical)
-    for (const PendingField &F : Fields) {
-      Diag(F.Loc, diag::err_cx_continuation_adds_field) << RD;
-      Diag(RD->getLocation(), diag::note_cx_primary_definition) << RD;
-    }
-
   Sema::FPFeaturesStateRAII SaveFPFeatures(Actions);
   Actions.ActOnStartOfFunctionDef(getCurScope(), MethodDecl);
 
@@ -7867,6 +7897,11 @@ void Parser::ParseDirectDeclarator(Declarator &D) {
     MaybeParseCXX11Attributes(D);
 
   while (true) {
+    // Cx: `int a\n(int, float) t` declares two variables. C would read a
+    // function declarator followed by a name, which is never valid.
+    if (Tok.is(tok::l_paren) && getLangOpts().CX && Tok.isAtStartOfLine() &&
+        isCxTupleTypeStart(/*AfterSpecifiers=*/true))
+      break;
     if (Tok.is(tok::l_paren)) {
       bool IsFunctionDeclaration = D.isFunctionDeclaratorAFunctionDeclaration();
       // Enter function-declaration scope, limiting any declarators to the
@@ -7897,11 +7932,6 @@ void Parser::ParseDirectDeclarator(Declarator &D) {
           AllowImplicitTypename = ImplicitTypenameContext::Yes;
         }
 
-    // Cx: `int a\n(int, float) t` declares two variables. C would read a
-    // function declarator followed by a name, which is never valid.
-    if (Tok.is(tok::l_paren) && getLangOpts().CX && Tok.isAtStartOfLine() &&
-        isCxTupleTypeStart(/*AfterSpecifiers=*/true))
-      break;
         // The name of the declarator, if any, is tentatively declared within
         // a possible direct initializer.
         TentativelyDeclaredIdentifiers.push_back(D.getIdentifier());
@@ -7936,11 +7966,6 @@ void Parser::ParseDirectDeclarator(Declarator &D) {
     } else if (Tok.is(tok::kw_requires) && D.hasGroupingParens()) {
       // This declarator is declaring a function, but the requires clause is
       // in the wrong place:
-    // Cx: `int a\n(int, float) t` declares two variables. C would read a
-    // function declarator followed by a name, which is never valid.
-    if (Tok.is(tok::l_paren) && getLangOpts().CX && Tok.isAtStartOfLine() &&
-        isCxTupleTypeStart(/*AfterSpecifiers=*/true))
-      break;
       //   void (f() requires true);
       // instead of
       //   void f() requires true;

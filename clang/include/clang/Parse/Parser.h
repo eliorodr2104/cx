@@ -2196,7 +2196,9 @@ private:
                                SmallVectorImpl<SourceLocation> &LabelLocs,
                                SourceLocation &LParen, SourceLocation &RParen,
                                QualType ExpectedCase = QualType(),
-                               ArrayRef<QualType> ExpectedAt = {});
+                               ArrayRef<QualType> ExpectedAt = {},
+                               llvm::function_ref<QualType(ArrayRef<Expr *>)>
+                                   SignatureHelp = nullptr);
 
   /// Cx: `[a, b]` or `[]`, a literal of option set \p Expected.
   ExprResult ParseCxOptionSetLiteral(QualType Expected);

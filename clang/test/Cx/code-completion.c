@@ -41,3 +41,17 @@ int outside(Box *b) {
 // INSIDE-DAG: COMPLETION: hidden : [#int#]hidden
 // INSIDE-DAG: COMPLETION: shown : [#int#]shown
 // INSIDE-DAG: COMPLETION: grow : [#void#]grow(<#by: int n#>)
+
+// Inside a construction, completion shows its surface: each initializer under
+// its type's name without the receiver, or the fields of a generated one.
+typedef struct Size { int width; int height; } Size;
+Box built(void) { return Box(shown: 3); }
+Size sized(void) { return Size(width: 1, height: 2); }
+// RUN: %clang -x cx -std=gnu17 -fsyntax-only \
+// RUN:   -Xclang -code-completion-at=%s:48:30 %s \
+// RUN:   | FileCheck --check-prefix=CONSTRUCT %s
+// CONSTRUCT: OVERLOAD: Box(<#shown: int s#>)
+// RUN: %clang -x cx -std=gnu17 -fsyntax-only \
+// RUN:   -Xclang -code-completion-at=%s:49:43 %s \
+// RUN:   | FileCheck --check-prefix=GENERATED %s
+// GENERATED: OVERLOAD: Size(width: int, <#height: int#>)
