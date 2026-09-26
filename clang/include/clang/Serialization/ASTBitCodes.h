@@ -751,6 +751,10 @@ enum ASTRecordTypes {
   /// Record code for which Cx module owns each file of this module, so that
   /// a declaration loaded from it keeps the owner its source gave it.
   CX_MODULE_OWNERSHIP = 81,
+
+  /// Record code for the Cx ownership of the source files named by line
+  /// markers in preprocessed input.
+  CX_PRESUMED_OWNERSHIP = 82,
 };
 
 /// Record types used within a source manager block.

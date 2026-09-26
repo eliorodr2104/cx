@@ -931,6 +931,7 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(WEAK_UNDECLARED_IDENTIFIERS);
   RECORD(EXTNAME_UNDECLARED_IDENTIFIERS);
   RECORD(CX_MODULE_OWNERSHIP);
+  RECORD(CX_PRESUMED_OWNERSHIP);
   RECORD(PENDING_IMPLICIT_INSTANTIATIONS);
   RECORD(UPDATE_VISIBLE);
   RECORD(DELAYED_NAMESPACE_LEXICAL_VISIBLE_RECORD);
@@ -6104,9 +6105,12 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
 
   // Cx: the module names of the ownership record, written after the
   // identifier table, need their IDs before it is written.
-  if (PP->getLangOpts().CX)
+  if (PP->getLangOpts().CX) {
     for (const auto &Owned : PP->getCxModuleOwnership())
       getIdentifierRef(Owned.second.Name);
+    for (const auto &Owned : PP->getCxModuleOwnership().presumedOwners())
+      getIdentifierRef(Owned.second.Name);
+  }
 
   // Write the set of weak, undeclared identifiers. We always write the
   // entire table, since later PCH files in a PCH chain are only interested in
@@ -6307,6 +6311,26 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
       CxOwners.push_back(Owned.second.FromBuild);
     }
     Stream.EmitRecord(CX_MODULE_OWNERSHIP, CxOwners);
+  }
+
+  // Cx: preprocessed input owns its declarations by the files its line
+  // markers name, so that mapping travels too.
+  const CxModuleOwnership &CxOwnership = PP->getCxModuleOwnership();
+  if (PP->getLangOpts().CX && !CxOwnership.presumedPrimaries().empty()) {
+    RecordData Presumed;
+    Presumed.push_back(CxOwnership.presumedPrimaries().size());
+    for (const auto &Primary : CxOwnership.presumedPrimaries()) {
+      AddSourceLocation(
+          PP->getSourceManager().getLocForStartOfFile(Primary.first), Presumed);
+      AddString(Primary.second, Presumed);
+    }
+    for (const auto &Owned : CxOwnership.presumedOwners()) {
+      AddString(Owned.first(), Presumed);
+      AddIdentifierRef(Owned.second.Name, Presumed);
+      AddSourceLocation(Owned.second.DirectiveLoc, Presumed);
+      Presumed.push_back(Owned.second.FromBuild);
+    }
+    Stream.EmitRecord(CX_PRESUMED_OWNERSHIP, Presumed);
   }
 
   if (!WritingModule) {

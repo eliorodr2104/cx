@@ -3821,6 +3821,7 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       case INTERESTING_IDENTIFIERS:
       case STATISTICS:
       case CX_MODULE_OWNERSHIP:
+      case CX_PRESUMED_OWNERSHIP:
       case PP_ASSUME_NONNULL_LOC:
       case PP_CONDITIONAL_STACK:
       case PP_COUNTER_VALUE:
@@ -4186,6 +4187,29 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
           continue;
         Owners.setOwner(SourceMgr.getFileID(FileLoc),
                         {Name, DirectiveLoc, FromBuild});
+      }
+      break;
+    }
+
+    case CX_PRESUMED_OWNERSHIP: {
+      // The files that follow line markers, then the owners the markers name.
+      if (Record.empty())
+        break;
+      CxModuleOwnership &Owners = PP.getCxModuleOwnership();
+      unsigned Idx = 0;
+      for (uint64_t N = Record[Idx++]; N && Idx < Record.size(); --N) {
+        SourceLocation FileLoc = ReadSourceLocation(F, Record, Idx);
+        std::string Primary = ReadString(Record, Idx);
+        if (FileLoc.isValid())
+          Owners.notePresumedFiles(SourceMgr.getFileID(FileLoc), Primary);
+      }
+      while (Idx < Record.size()) {
+        std::string Presumed = ReadString(Record, Idx);
+        IdentifierInfo *Name = getLocalIdentifier(F, Record[Idx++]);
+        SourceLocation DirectiveLoc = ReadSourceLocation(F, Record, Idx);
+        bool FromBuild = Record[Idx++] != 0;
+        if (Name)
+          Owners.setPresumedOwner(Presumed, {Name, DirectiveLoc, FromBuild});
       }
       break;
     }

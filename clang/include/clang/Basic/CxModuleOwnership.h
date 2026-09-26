@@ -118,6 +118,15 @@ public:
   const_iterator begin() const { return Owners.begin(); }
   const_iterator end() const { return Owners.end(); }
 
+  /// The files whose ownership follows line markers, with the primary source
+  /// each was produced from, and the owners of the files the markers name.
+  const llvm::DenseMap<FileID, std::string> &presumedPrimaries() const {
+    return PresumedPrimary;
+  }
+  const llvm::StringMap<Owner> &presumedOwners() const {
+    return PresumedOwners;
+  }
+
 private:
   llvm::DenseMap<FileID, Owner> Owners;
   llvm::DenseMap<FileID, SourceLocation> WithDeclarations;
