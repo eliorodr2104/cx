@@ -6611,8 +6611,11 @@ void Parser::ParseCxContinuationBody(RecordDecl *RD) {
         FD.complete(CxMethod);
         return CxMethod;
       }
-      Diag(FD.D.getIdentifierLoc(), diag::err_cx_continuation_adds_field) << RD;
-      Diag(RD->getLocation(), diag::note_cx_primary_definition) << RD;
+      if (AccessLoc.isValid() || NonMutating)
+        OnlyFields = false;
+      Fields.push_back({FD.D.getIdentifier(),
+                        Actions.GetTypeForDeclarator(FD.D)->getType(),
+                        FD.D.getIdentifierLoc(), FD.BitfieldSize});
       FD.complete(nullptr);
       return nullptr;
     };
@@ -6632,6 +6635,7 @@ void Parser::ParseCxContinuationBody(RecordDecl *RD) {
       continue;
     }
 
+        OnlyFields = false;
     if (TryConsumeToken(tok::semi))
       continue;
     if (Tok.is(tok::r_brace)) {
@@ -6674,6 +6678,36 @@ void Parser::ParseCxMethodBody(Decl *MethodDecl, CachedTokens &Toks) {
       Actions, Sema::ExpressionEvaluationContext::PotentiallyEvaluated);
   ParseScope BodyScope(this, Scope::FnScope | Scope::DeclScope |
                                  Scope::CompoundStmtScope);
+  // C23: the same fields, in order, of the same types and widths, are an
+  // identical redefinition, which C accepts. Anything else adds storage.
+  bool Identical = getLangOpts().C23 && OnlyFields && !Fields.empty();
+  if (Identical) {
+    auto Primary = RD->field_begin();
+    for (const PendingField &F : Fields) {
+      if (Primary == RD->field_end() || Primary->getIdentifier() != F.Name ||
+          !Actions.Context.hasSameType(Primary->getType(), F.Type) ||
+          Primary->isBitField() != (F.Width != nullptr)) {
+        Identical = false;
+        break;
+      }
+      if (F.Width) {
+        std::optional<llvm::APSInt> W =
+            F.Width->getIntegerConstantExpr(Actions.Context);
+        if (!W || *W != Primary->getBitWidthValue()) {
+          Identical = false;
+          break;
+        }
+      }
+      ++Primary;
+    }
+    Identical = Identical && Primary == RD->field_end();
+  }
+  if (!Identical)
+    for (const PendingField &F : Fields) {
+      Diag(F.Loc, diag::err_cx_continuation_adds_field) << RD;
+      Diag(RD->getLocation(), diag::note_cx_primary_definition) << RD;
+    }
+
   Sema::FPFeaturesStateRAII SaveFPFeatures(Actions);
   Actions.ActOnStartOfFunctionDef(getCurScope(), MethodDecl);
 
@@ -7863,6 +7897,11 @@ void Parser::ParseDirectDeclarator(Declarator &D) {
           AllowImplicitTypename = ImplicitTypenameContext::Yes;
         }
 
+    // Cx: `int a\n(int, float) t` declares two variables. C would read a
+    // function declarator followed by a name, which is never valid.
+    if (Tok.is(tok::l_paren) && getLangOpts().CX && Tok.isAtStartOfLine() &&
+        isCxTupleTypeStart(/*AfterSpecifiers=*/true))
+      break;
         // The name of the declarator, if any, is tentatively declared within
         // a possible direct initializer.
         TentativelyDeclaredIdentifiers.push_back(D.getIdentifier());
