@@ -22,3 +22,10 @@ Q;
 _Static_assert(sizeof(Q) == sizeof(int), "Q is the variable");
 struct R { int v; }
 R(int);
+
+// A tuple type starts the next declaration after a declarator too: C would
+// read a function declarator followed by a name, which is never valid.
+int count
+(int, float) pair
+int both(void) { return count + (int)sizeof(pair) }
+

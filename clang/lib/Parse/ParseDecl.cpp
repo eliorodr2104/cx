@@ -2545,7 +2545,10 @@ Decl *Parser::ParseDeclarationAfterDeclaratorAndAttributes(
   // If a '==' or '+=' is found, suggest a fixit to '='.
   if (isTokenEqualOrEqualTypo())
     TheInitKind = InitKind::Equal;
-  else if (Tok.is(tok::l_paren))
+  // Cx: a tuple type on the next line begins the next declaration.
+  else if (Tok.is(tok::l_paren) &&
+           !(getLangOpts().CX && Tok.isAtStartOfLine() &&
+             isCxTupleTypeStart(/*AfterSpecifiers=*/true)))
     TheInitKind = InitKind::CXXDirect;
   else if (getLangOpts().CPlusPlus11 && Tok.is(tok::l_brace) &&
            (!CurParsedObjCImpl || !D.isFunctionDeclarator()))
@@ -7894,6 +7897,11 @@ void Parser::ParseDirectDeclarator(Declarator &D) {
     } else if (Tok.is(tok::kw_requires) && D.hasGroupingParens()) {
       // This declarator is declaring a function, but the requires clause is
       // in the wrong place:
+    // Cx: `int a\n(int, float) t` declares two variables. C would read a
+    // function declarator followed by a name, which is never valid.
+    if (Tok.is(tok::l_paren) && getLangOpts().CX && Tok.isAtStartOfLine() &&
+        isCxTupleTypeStart(/*AfterSpecifiers=*/true))
+      break;
       //   void (f() requires true);
       // instead of
       //   void f() requires true;

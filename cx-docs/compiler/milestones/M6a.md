@@ -185,5 +185,7 @@ failed, 0 unexpected failures, with `Index/crash-recovery-modules.m` excluded
   element types, `(unsigned long, int)`.
 - **Tuples have no `==`.** Equality is not in the specification, and a C struct
   has none.
-- **After a declaration without an initializer**, `int a\n(int, float) t` is
-  still C's `int a(int, float)`, a function declarator, and needs the `;`.
+- ~~**After a declaration without an initializer**, `int a\n(int, float) t` is
+  C's `int a(int, float)`.~~ A tuple type at the start of the next line starts
+  the next declaration: C's reading, a function declarator followed by a name,
+  is never valid.
