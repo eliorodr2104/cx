@@ -2645,7 +2645,24 @@ bool Sema::DiagnoseEmptyLookup(Scope *S, CXXScopeSpec &SS, LookupResult &R,
   DeclarationName Name = R.getLookupName();
   SourceRange NameRange = R.getLookupNameInfo().getSourceRange();
 
-  // Cx: a case of a Cx enum is reached through its enum.
+  // Cx: a case of a Cx enum is reached through its enum. Enums read from a
+  // PCH or module were never parsed here, so they are gathered once, on the
+  // first name this path sees.
+  if (getLangOpts().CX && Name.isIdentifier() && ExternalSource &&
+      !CxEnumCasesGathered) {
+    CxEnumCasesGathered = true;
+    SmallVector<const DeclContext *, 8> Contexts{Context.getTranslationUnitDecl()};
+    while (!Contexts.empty())
+      for (const Decl *D : Contexts.pop_back_val()->decls()) {
+        if (const auto *RD = dyn_cast<RecordDecl>(D))
+          Contexts.push_back(RD);
+        // A scoped enum in C is a Cx enum.
+        if (const auto *ED = dyn_cast<EnumDecl>(D); ED && ED->isScoped())
+          for (const EnumConstantDecl *ECD : ED->enumerators())
+            CxEnumCaseOwners.try_emplace(ECD->getIdentifier(),
+                                         const_cast<EnumDecl *>(ED));
+      }
+  }
   if (getLangOpts().CX && Name.isIdentifier())
     if (EnumDecl *ED = CxEnumCaseOwners.lookup(Name.getAsIdentifierInfo())) {
       Diag(R.getNameLoc(), diag::err_cx_enum_case_unqualified)

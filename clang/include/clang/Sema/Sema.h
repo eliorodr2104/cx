@@ -4569,6 +4569,8 @@ public:
   /// Cx: the enum owning the first Cx case seen with each name, for the
   /// "write `.ok`" hint on a bare case name.
   llvm::DenseMap<const IdentifierInfo *, EnumDecl *> CxEnumCaseOwners;
+  /// Cx: whether the enums of the external source were added to it.
+  bool CxEnumCasesGathered = false;
 
   /// Whether \p FD is a Cx initializer, the `init` of its record.
   bool isCxInitializer(const FunctionDecl *FD) const;

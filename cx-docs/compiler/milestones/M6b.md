@@ -122,7 +122,7 @@ identifier table was written.
 - **No construction from an integer** until checked construction with Optional
   (M10).
 - ~~**No `switch`** until pattern matching.~~ Supplied by [M6d](M6d.md).
-- **The bare-name hint** does not see cases of an enum read from a PCH; the
-  error is then C's undeclared identifier.
+- ~~**The bare-name hint** does not see cases of an enum read from a PCH.~~ It
+  gathers them from the PCH the first time it is needed.
 - **`-ast-print`** spells `_Static_assert` as C23's `static_assert`, as upstream
   Clang does, so its output compiles as C23.
